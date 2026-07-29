@@ -8,6 +8,7 @@ export type LinkedInProfileData = {
   currentCompany?: string;
   profileImageUrl?: string;
   location?: string;
+  about?: string;
 };
 
 export type LinkedInCompanyData = {
@@ -19,6 +20,7 @@ export type LinkedInCompanyData = {
   employeeCount?: string;
   logoUrl?: string;
   description?: string;
+  about?: string;
 };
 
 export type LinkedInData = LinkedInProfileData | LinkedInCompanyData;
@@ -98,7 +100,8 @@ export type MessageType =
   | 'SAVE_SETTINGS'
   | 'TEST_CONNECTION'
   | 'GET_RECENT_CAPTURES'
-  | 'SCRAPE_PAGE';
+  | 'SCRAPE_PAGE'
+  | 'REMOVE_API_KEY';
 
 export type ExtensionMessage = {
   type: MessageType;
@@ -114,6 +117,7 @@ export type ExtensionResponse<T = unknown> = {
 // Settings
 export type ExtensionSettings = {
   twentyUrl: string;
+  twentyApiKey: string;
 };
 
 // GraphQL Response Types
@@ -148,4 +152,3 @@ export type CreatePersonResult = {
 export type CreateCompanyResult = {
   createCompany: TwentyCompany;
 };
-

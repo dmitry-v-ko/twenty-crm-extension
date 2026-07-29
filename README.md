@@ -14,9 +14,9 @@ A Chrome extension to capture LinkedIn profiles and companies directly into your
 4. Open Chrome → `chrome://extensions`
 5. Enable **Developer mode** (toggle top right)
 6. Click **Load unpacked** → select the **unzipped folder** (the one containing `manifest.json`)
-7. Click the extension icon and enter your Twenty CRM URL
+7. Click the extension icon, enter your Twenty CRM URL, and paste an API key from **Settings → Developers → API & Webhooks**
 
-> **Note**: You must be logged into your Twenty CRM in the same browser for the extension to work.
+> **Note**: The API key is stored locally in the extension, never synced between browsers. It keeps the integration connected even after the browser session expires.
 >
 > **Tip**: After unzipping, verify the folder contains `manifest.json` at the root level, not inside a subfolder.
 
@@ -40,8 +40,9 @@ A Chrome extension to capture LinkedIn profiles and companies directly into your
 
 ### Capturing a LinkedIn Profile
 
-1. Visit any LinkedIn profile (`linkedin.com/in/username`)
-2. A button appears in the **bottom-left corner**:
+1. Configure the Twenty URL and API key once in the extension popup.
+2. Visit any LinkedIn profile (`linkedin.com/in/username`)
+3. A button appears in the **bottom-left corner**:
 
    | Button State       | Meaning                               |
    | ------------------ | ------------------------------------- |
@@ -134,7 +135,8 @@ GitHub Actions will automatically build and create a release with the ZIP file.
 
 | Issue                     | Solution                                                             |
 | ------------------------- | -------------------------------------------------------------------- |
-| "Failed to save settings" | Check your Twenty URL is correct and you're logged in                |
+| "Failed to save settings" | Check your Twenty URL is correct and the API key is valid            |
+| "Twenty rejected the API key" | Create a fresh key in **Settings → Developers → API & Webhooks** and replace it in the extension |
 | Button not appearing      | Refresh the LinkedIn page, check extension is enabled                |
 | Profile photo not showing | Check Twenty's file storage is configured                            |
 | Company not created       | Headline may not have recognizable pattern (`at/chez/@/bei` Company) |

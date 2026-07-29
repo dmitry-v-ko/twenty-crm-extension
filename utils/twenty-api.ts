@@ -189,6 +189,23 @@ const CREATE_COMPANY = `
   }
 `;
 
+const CREATE_NOTE = `
+  mutation CreateNote($input: NoteCreateInput!) {
+    createNote(data: $input) {
+      id
+      title
+    }
+  }
+`;
+
+const CREATE_NOTE_TARGET = `
+  mutation CreateNoteTarget($input: NoteTargetCreateInput!) {
+    createNoteTarget(data: $input) {
+      id
+    }
+  }
+`;
+
 export class TwentyApiClient {
   private baseUrl: string;
   private token: string | null = null;
@@ -313,6 +330,11 @@ export class TwentyApiClient {
     });
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          'Twenty rejected the API key. Create a new key in Twenty → Settings → Developers → API & Webhooks, then replace it in the extension.'
+        );
+      }
       throw new Error(`HTTP error: ${response.status}`);
     }
 
@@ -561,7 +583,15 @@ export class TwentyApiClient {
       throw new Error('Failed to create person');
     }
 
-    return { ...result.data.createPerson, companyCreated };
+    const person = result.data.createPerson;
+
+    if (data.about) {
+      await this.createLinkedInNote(data.about, person.id, 'person').catch((e) =>
+        console.warn('[Twenty] Failed to create note:', e)
+      );
+    }
+
+    return { ...person, companyCreated };
   }
 
   async createCompany(
@@ -597,19 +627,105 @@ export class TwentyApiClient {
       throw new Error('Failed to create company');
     }
 
-    return result.data.createCompany;
+    const company = result.data.createCompany;
+
+    if (data.about) {
+      await this.createLinkedInNote(data.about, company.id, 'company').catch((e) =>
+        console.warn('[Twenty] Failed to create note:', e)
+      );
+    }
+
+    return company;
+  }
+
+  // Save LinkedIn "About" text as a Note attached to the record.
+  // Twenty stores Note.body as BlockNote JSON (array of block objects).
+  async createLinkedInNote(
+    aboutText: string,
+    recordId: string,
+    recordType: 'person' | 'company'
+  ): Promise<void> {
+    if (!aboutText.trim()) return;
+
+    // Minimal BlockNote paragraph block
+    const body = JSON.stringify([
+      {
+        id: 'block-1',
+        type: 'paragraph',
+        props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+        content: [{ type: 'text', text: aboutText, styles: {} }],
+        children: [],
+      },
+    ]);
+
+    const noteResult = await this.graphqlRequest<{ createNote: { id: string; title: string } }>(
+      CREATE_NOTE,
+      { input: { title: 'LinkedIn About', body } }
+    );
+
+    if (noteResult.errors?.length) {
+      console.warn('[Twenty] Note creation error:', noteResult.errors[0].message);
+      return;
+    }
+
+    const noteId = noteResult.data?.createNote?.id;
+    if (!noteId) return;
+
+    const targetInput =
+      recordType === 'person' ? { noteId, personId: recordId } : { noteId, companyId: recordId };
+
+    const targetResult = await this.graphqlRequest<{ createNoteTarget: { id: string } }>(
+      CREATE_NOTE_TARGET,
+      { input: targetInput }
+    );
+
+    if (targetResult.errors?.length) {
+      console.warn('[Twenty] NoteTarget creation error:', targetResult.errors[0].message);
+    } else {
+      console.log('[Twenty] Note created and linked to', recordType, recordId);
+    }
   }
 
   async testConnection(): Promise<boolean> {
+    const isAuthError = (errors: Array<{ message: string }> | undefined) =>
+      errors?.some(e => /unauthorized|unauthenticated|forbidden|invalid.*token/i.test(e.message)) ?? false;
+
+    // 1. Try /metadata (currentUser lives there)
     try {
-      // Simple query to test if the connection works
-      const result = await this.graphqlRequest<{ currentWorkspace: { id: string } }>(
-        `query { currentWorkspace { id } }`
+      const r = await fetch(`${this.baseUrl}/metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ query: `query { currentUser { id } }` }),
+      });
+      if (r.ok) {
+        const data = await r.json() as GraphQLResponse<{ currentUser?: { id: string } }>;
+        if (data.data?.currentUser?.id) return true;
+      }
+    } catch {}
+
+    // 2. Try /graphql with a simple workspace data query (same endpoint used for CRM operations).
+    //    If no auth errors — token is valid and CRM operations will work.
+    try {
+      const result = await this.graphqlRequest<{ people: { edges: unknown[] } }>(
+        `query { people(first: 1) { edges { node { id } } } }`
       );
-      return !result.errors?.length && !!result.data?.currentWorkspace;
-    } catch {
-      return false;
-    }
+      if (!isAuthError(result.errors)) return true;
+    } catch {}
+
+    // 3. Try /metadata currentWorkspace as last resort
+    try {
+      const r = await fetch(`${this.baseUrl}/metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.token}` },
+        body: JSON.stringify({ query: `query { currentWorkspace { id } }` }),
+      });
+      if (r.ok) {
+        const data = await r.json() as GraphQLResponse<{ currentWorkspace?: { id: string } }>;
+        if (data.data?.currentWorkspace?.id) return true;
+      }
+    } catch {}
+
+    return false;
   }
 
   // Search for records by name
@@ -771,8 +887,13 @@ export function extractTokenFromCookie(
   cookieValue: string
 ): string | null {
   try {
-    const tokenPair: TwentyTokenPair = JSON.parse(cookieValue);
-    return tokenPair.accessOrWorkspaceAgnosticToken?.token || null;
+    const decoded = cookieValue.includes('%') ? decodeURIComponent(cookieValue) : cookieValue;
+    const tokenPair = JSON.parse(decoded) as Record<string, { token?: string } | undefined>;
+    return (
+      tokenPair['accessOrWorkspaceAgnosticToken']?.token ||
+      tokenPair['accessToken']?.token ||
+      null
+    );
   } catch {
     return null;
   }

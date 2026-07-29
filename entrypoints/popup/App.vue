@@ -4,7 +4,9 @@ import type { ExtensionResponse } from '../../types';
 
 // State
 const twentyUrl = ref('');
+const twentyApiKey = ref('');
 const hasToken = ref(false);
+const hasApiKey = ref(false);
 const isConnected = ref(false);
 const isLoading = ref(true);
 const isSaving = ref(false);
@@ -57,11 +59,12 @@ async function loadSettings() {
   try {
     const response = await browser.runtime.sendMessage({
       type: 'GET_SETTINGS',
-    }) as ExtensionResponse<{ twentyUrl: string; hasToken: boolean }>;
+    }) as ExtensionResponse<{ twentyUrl: string; hasToken: boolean; hasApiKey: boolean }>;
     
     if (response.success && response.data) {
       twentyUrl.value = response.data.twentyUrl || '';
       hasToken.value = response.data.hasToken || false;
+      hasApiKey.value = response.data.hasApiKey || false;
       
       if (hasToken.value) {
         await testConnection();
@@ -110,10 +113,15 @@ async function saveSettings() {
   try {
     const response = await browser.runtime.sendMessage({
       type: 'SAVE_SETTINGS',
-      payload: { twentyUrl: url },
+      payload: {
+        twentyUrl: url,
+        // Blank means "keep the saved key", so changing a URL cannot erase it.
+        ...(twentyApiKey.value.trim() ? { twentyApiKey: twentyApiKey.value.trim() } : {}),
+      },
     }) as ExtensionResponse;
     
     if (response.success) {
+      twentyApiKey.value = '';
       success.value = 'Settings saved!';
       // Reload to check token
       await loadSettings();
@@ -129,19 +137,53 @@ async function saveSettings() {
   }
 }
 
+async function removeApiKey() {
+  isSaving.value = true;
+  error.value = null;
+  try {
+    const response = await browser.runtime.sendMessage({
+      type: 'REMOVE_API_KEY',
+    }) as ExtensionResponse;
+    if (!response.success) throw new Error(response.error || 'Failed to remove API key');
+    hasApiKey.value = false;
+    success.value = 'API key removed.';
+    await loadSettings();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : 'Failed to remove API key';
+  } finally {
+    isSaving.value = false;
+  }
+}
+
 async function testConnection() {
   isTesting.value = true;
   error.value = null;
-  
+
   try {
     const response = await browser.runtime.sendMessage({
       type: 'TEST_CONNECTION',
-    }) as ExtensionResponse<{ connected: boolean }>;
-    
+    }) as ExtensionResponse<{ connected: boolean; reason?: string }>;
+
     isConnected.value = response.success && response.data?.connected === true;
-    
+
     if (!isConnected.value) {
-      error.value = 'Connection test failed. Check your URL and login.';
+      const reason = response.data?.reason;
+      if (reason === 'url_unreachable') {
+        error.value = 'Cannot reach this URL. Check that the address is correct and the server is running.';
+      } else if (reason === 'no_session') {
+        error.value = 'Not logged in. Open Twenty in Chrome and log in first, then test again.';
+      } else if (reason === 'auth_failed') {
+        error.value = hasApiKey.value
+          ? 'Authentication failed. Check or replace the saved API key.'
+          : 'Browser session expired. Add an API key for a permanent connection.';
+      } else if (reason === 'not_configured') {
+        error.value = 'Please enter and save your Twenty URL first.';
+      } else {
+        error.value = 'Connection test failed. Check your URL and login.';
+      }
+    } else {
+      success.value = 'Connected successfully!';
+      setTimeout(() => { success.value = null; }, 3000);
     }
   } catch (err) {
     console.error('Error testing connection:', err);
@@ -184,11 +226,26 @@ function formatDate(timestamp: number): string {
     <!-- Header -->
     <header class="header">
       <div class="header__logo">
-        <svg width="24" height="24" viewBox="0 0 40 40" fill="none">
-          <rect width="40" height="40" rx="8" fill="#6366f1"/>
-          <path d="M12 14h16v3H12zM12 20h12v3H12zM12 26h8v3H12z" fill="white"/>
+        <svg width="28" height="28" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <clipPath id="hclip"><rect width="128" height="128" rx="26"/></clipPath>
+            <clipPath id="hbody"><rect x="0" y="0" width="128" height="105"/></clipPath>
+          </defs>
+          <g clip-path="url(#hclip)">
+            <rect width="128" height="128" fill="#FF14B1"/>
+            <!-- head -->
+            <circle cx="64" cy="44" r="25" fill="white"/>
+            <!-- shoulders -->
+            <g clip-path="url(#hbody)">
+              <circle cx="64" cy="148" r="56" fill="white"/>
+            </g>
+            <!-- badge circle -->
+            <circle cx="92" cy="92" r="29" fill="#030712"/>
+            <!-- tick -->
+            <polyline points="79,92 88,101 105,80" fill="none" stroke="#FF14B1" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
         </svg>
-        <span class="header__title">Twenty CRM</span>
+        <span class="header__title">GxG CRM</span>
       </div>
       <div :class="['status-badge', statusClass]">
         <span class="status-dot"></span>
@@ -221,6 +278,22 @@ function formatDate(timestamp: number): string {
           <p class="hint">Your self-hosted Twenty instance URL</p>
         </div>
 
+        <div class="form-group">
+          <label class="label" for="twentyApiKey">Twenty API key</label>
+          <input
+            id="twentyApiKey"
+            v-model="twentyApiKey"
+            type="password"
+            class="input"
+            placeholder="Paste a permanent API key"
+            autocomplete="off"
+            @keyup.enter="saveSettings"
+          />
+          <p class="hint">
+            {{ hasApiKey ? 'API key saved. Paste a new key here to replace it.' : 'Create one in Twenty: Settings → Developers → API & Webhooks.' }}
+          </p>
+        </div>
+
         <div class="button-group">
           <button 
             class="btn btn--primary" 
@@ -228,6 +301,14 @@ function formatDate(timestamp: number): string {
             @click="saveSettings"
           >
             {{ isSaving ? 'Saving...' : 'Save' }}
+          </button>
+          <button
+            v-if="hasApiKey"
+            class="btn btn--secondary"
+            :disabled="isSaving"
+            @click="removeApiKey"
+          >
+            Remove key
           </button>
           <button 
             class="btn btn--secondary" 
@@ -248,9 +329,9 @@ function formatDate(timestamp: number): string {
       </section>
 
       <!-- Login Prompt -->
-      <section v-if="isConfigured && !hasToken" class="section section--warning">
+      <section v-if="isConfigured && !hasApiKey" class="section section--warning">
         <p class="warning-text">
-          Please log in to your Twenty instance to use the extension.
+          {{ hasToken ? 'Using a temporary browser session. Add an API key above so the connection never expires.' : 'Add an API key above to connect the extension permanently.' }}
         </p>
         <button class="btn btn--primary" @click="openTwenty">
           Open Twenty →
@@ -292,7 +373,7 @@ function formatDate(timestamp: number): string {
         <h2 class="section__title">How to use</h2>
         <ol class="instructions">
           <li>Enter your Twenty CRM URL above</li>
-          <li>Log in to Twenty in your browser</li>
+          <li>Create and paste an API key once</li>
           <li>Visit any LinkedIn profile or company page</li>
           <li>Click the floating button to capture</li>
         </ol>
@@ -315,8 +396,10 @@ function formatDate(timestamp: number): string {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  background: #030712;
   color: white;
+  border-bottom: 3px solid transparent;
+  border-image: linear-gradient(90deg, #FF14B1, #C04DFF, #0062FF, #24E0FF, #E2E603) 1;
 }
 
 .header__logo {
@@ -374,7 +457,7 @@ function formatDate(timestamp: number): string {
   width: 24px;
   height: 24px;
   border: 2px solid #e5e7eb;
-  border-top-color: #6366f1;
+  border-top-color: #030712;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -437,8 +520,8 @@ function formatDate(timestamp: number): string {
 
 .input:focus {
   outline: none;
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+  border-color: #030712;
+  box-shadow: 0 0 0 3px rgba(3, 7, 18, 0.08);
 }
 
 .hint {
@@ -469,13 +552,14 @@ function formatDate(timestamp: number): string {
 }
 
 .btn--primary {
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  background: #030712;
   color: white;
 }
 
 .btn--primary:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+  box-shadow: 0 4px 12px rgba(3, 7, 18, 0.4);
+  opacity: 0.85;
 }
 
 .btn--secondary {

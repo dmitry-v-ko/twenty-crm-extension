@@ -20,24 +20,15 @@ async function getApiClient(): Promise<TwentyApiClient> {
     cachedTwentyUrl = settings.twentyUrl;
   }
   
-  // Get fresh token from cookie
-  const token = await getAuthToken(settings.twentyUrl);
-  if (!token) {
-    throw new Error('No authentication token found. Please log in to Twenty CRM.');
+  // API keys are long-lived integration credentials. Browser-session tokens are
+  // retained only as a backwards-compatible fallback and expire by design.
+  const credential = await getAuthCredential(settings);
+  if (!credential) {
+    throw new Error('Connect Twenty with an API key in the extension settings.');
   }
-  
-  apiClient.setToken(token);
-  return apiClient;
-}
 
-// Extract domain from URL for cookie access
-function extractDomain(url: string): string {
-  try {
-    const urlObj = new URL(url);
-    return urlObj.hostname;
-  } catch {
-    return url;
-  }
+  apiClient.setToken(credential.token);
+  return apiClient;
 }
 
 // Get auth token from Twenty's cookie
@@ -52,25 +43,23 @@ async function getAuthToken(twentyUrl: string): Promise<string | null> {
     console.log('Cookie lookup for', twentyUrl, ':', cookie ? 'found' : 'not found');
     
     if (cookie?.value) {
-      const decodedValue = decodeURIComponent(cookie.value);
-      return extractTokenFromCookie(decodedValue);
+      return extractTokenFromCookie(cookie.value);
     }
-    
+
     // Also try without www
-    const altUrl = twentyUrl.includes('://www.') 
-      ? twentyUrl.replace('://www.', '://') 
+    const altUrl = twentyUrl.includes('://www.')
+      ? twentyUrl.replace('://www.', '://')
       : twentyUrl.replace('://', '://www.');
-    
+
     const altCookie = await browser.cookies.get({
       url: altUrl,
       name: 'tokenPair',
     });
-    
+
     console.log('Alt cookie lookup for', altUrl, ':', altCookie ? 'found' : 'not found');
-    
+
     if (altCookie?.value) {
-      const decodedValue = decodeURIComponent(altCookie.value);
-      return extractTokenFromCookie(decodedValue);
+      return extractTokenFromCookie(altCookie.value);
     }
     
     return null;
@@ -78,6 +67,19 @@ async function getAuthToken(twentyUrl: string): Promise<string | null> {
     console.error('Error getting auth token:', error);
     return null;
   }
+}
+
+type AuthCredential = { token: string; source: 'api-key' | 'browser-session' };
+
+async function getAuthCredential(
+  settings: Awaited<ReturnType<typeof getSettings>>
+): Promise<AuthCredential | null> {
+  if (settings.twentyApiKey) {
+    return { token: settings.twentyApiKey, source: 'api-key' };
+  }
+
+  const token = await getAuthToken(settings.twentyUrl);
+  return token ? { token, source: 'browser-session' } : null;
 }
 
 // Check if a person already exists (by LinkedIn URL or name)
@@ -206,14 +208,40 @@ async function createRecord(
   }
 }
 
-// Test connection to Twenty
-async function testConnection(): Promise<boolean> {
+// Test connection to Twenty — returns connected flag and reason for failures
+async function testConnection(): Promise<{ connected: boolean; reason?: string }> {
+  const settings = await getSettings();
+
+  if (!settings.twentyUrl) {
+    return { connected: false, reason: 'not_configured' };
+  }
+
   try {
-    const client = await getApiClient();
-    return await client.testConnection();
+    const probe = await fetch(`${settings.twentyUrl}/graphql`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: '{ __typename }' }),
+    });
+    if (!probe.ok && probe.status !== 400 && probe.status !== 401 && probe.status !== 403) {
+      return { connected: false, reason: 'url_unreachable' };
+    }
+  } catch {
+    return { connected: false, reason: 'url_unreachable' };
+  }
+
+  const credential = await getAuthCredential(settings);
+  if (!credential) {
+    return { connected: false, reason: 'no_session' };
+  }
+
+  try {
+    const client = new TwentyApiClient(settings.twentyUrl);
+    client.setToken(credential.token);
+    const ok = await client.testConnection();
+    return { connected: ok, reason: ok ? undefined : 'auth_failed' };
   } catch (err) {
     console.error('Test connection failed:', err);
-    return false;
+    return { connected: false, reason: 'auth_failed' };
   }
 }
 
@@ -228,8 +256,8 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         if (!settings.twentyUrl) {
           return { success: false, error: 'Twenty URL not configured' };
         }
-        const token = await getAuthToken(settings.twentyUrl);
-        return { success: !!token, data: { hasToken: !!token } };
+        const credential = await getAuthCredential(settings);
+        return { success: !!credential, data: { hasToken: !!credential, authMethod: credential?.source } };
       }
       
       case 'CHECK_DUPLICATE': {
@@ -250,18 +278,24 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       
       case 'GET_SETTINGS': {
         const settings = await getSettings();
-        const hasToken = settings.twentyUrl 
-          ? !!(await getAuthToken(settings.twentyUrl)) 
-          : false;
+        const credential = settings.twentyUrl ? await getAuthCredential(settings) : null;
         return { 
           success: true, 
-          data: { ...settings, hasToken } 
+          data: {
+            twentyUrl: settings.twentyUrl,
+            hasApiKey: !!settings.twentyApiKey,
+            hasToken: !!credential,
+            authMethod: credential?.source,
+          },
         };
       }
       
       case 'SAVE_SETTINGS': {
-        const newSettings = message.payload as { twentyUrl?: string };
-        console.log('Saving settings:', newSettings);
+        const newSettings = message.payload as { twentyUrl?: string; twentyApiKey?: string };
+        console.log('Saving Twenty connection settings', {
+          hasUrl: !!newSettings.twentyUrl,
+          hasApiKey: !!newSettings.twentyApiKey,
+        });
         await saveSettings(newSettings);
         // Clear cached client when URL changes
         if (newSettings.twentyUrl) {
@@ -271,10 +305,16 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
         console.log('Settings saved successfully');
         return { success: true };
       }
+
+      case 'REMOVE_API_KEY': {
+        await saveSettings({ twentyApiKey: '' });
+        apiClient = null;
+        return { success: true };
+      }
       
       case 'TEST_CONNECTION': {
-        const connected = await testConnection();
-        return { success: true, data: { connected } };
+        const result = await testConnection();
+        return { success: true, data: result };
       }
       
       case 'GET_RECENT_CAPTURES': {

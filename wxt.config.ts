@@ -1,11 +1,19 @@
 import { defineConfig } from 'wxt';
+import { rm } from 'fs/promises';
+import { join } from 'path';
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   modules: ['@wxt-dev/module-vue'],
+  hooks: {
+    'build:done'(wxt) {
+      const svg = join(wxt.config.outDir, 'wxt.svg');
+      rm(svg, { force: true }).catch(() => {});
+    },
+  },
   manifest: {
-    name: 'Twenty CRM - LinkedIn Capture',
-    description: 'Capture LinkedIn profiles and companies to your Twenty CRM',
+    name: 'GxG CRM - LinkedIn Capture',
+    description: 'Capture LinkedIn profiles and companies to your GxG CRM',
     version: '1.0.0',
     permissions: ['storage', 'cookies', 'activeTab'],
     host_permissions: ['*://*.linkedin.com/*', '*://*/*'],

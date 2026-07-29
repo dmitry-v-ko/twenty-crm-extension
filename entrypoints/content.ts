@@ -5,37 +5,58 @@ import type { CaptureState, LinkedInData, ExtensionResponse, TwentyPerson, Twent
 const FLOATING_BUTTON_STYLES = `
   .twenty-capture-container {
     position: fixed;
-    bottom: 24px;
-    left: 24px;
+    top: var(--twenty-capture-top, 50%);
+    right: 0;
+    transform: translateY(-50%);
     z-index: 99999;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+    transition: transform 160ms ease;
   }
   
   .twenty-btn-group {
     display: flex;
     align-items: stretch;
-    border-radius: 24px;
+    border-radius: 22px 0 0 22px;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   }
   
   .twenty-btn-group .twenty-capture-btn {
-    border-radius: 24px;
+    border-radius: 22px 0 0 22px;
   }
   
   .twenty-btn-group.has-menu .twenty-capture-btn {
-    border-radius: 24px 0 0 24px;
+    border-radius: 22px 0 0 22px;
   }
   
   .twenty-capture-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 20px;
+    gap: 0;
+    padding: 11px 13px;
     border: none;
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background .2s ease, gap .2s ease, padding .2s ease;
+  }
+
+  .twenty-capture-btn > span {
+    max-width: 0;
+    overflow: hidden;
+    opacity: 0;
+    white-space: nowrap;
+    transition: max-width .2s ease, opacity .15s ease;
+  }
+
+  .twenty-btn-group:hover .twenty-capture-btn > span,
+  .twenty-btn-group:focus-within .twenty-capture-btn > span {
+    max-width: 180px;
+    opacity: 1;
+  }
+
+  .twenty-btn-group:hover .twenty-capture-btn {
+    gap: 8px;
+    padding-left: 16px;
   }
   
   .twenty-btn-group:hover {
@@ -43,13 +64,13 @@ const FLOATING_BUTTON_STYLES = `
   }
   
   .twenty-capture-btn--loading {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: #030712;
     color: white;
     pointer-events: none;
   }
-  
+
   .twenty-capture-btn--ready {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: #030712;
     color: white;
   }
   
@@ -59,23 +80,24 @@ const FLOATING_BUTTON_STYLES = `
   }
   
   .twenty-capture-btn--saving {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    background: #030712;
     color: white;
+    opacity: 0.7;
     pointer-events: none;
   }
-  
+
   .twenty-capture-btn--saved {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-    color: white;
+    background: #030712;
+    color: #24E0FF;
   }
-  
+
   .twenty-capture-btn--error {
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    background: #EF4444;
     color: white;
   }
-  
+
   .twenty-capture-btn--idle {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: #030712;
     color: white;
   }
   
@@ -83,21 +105,21 @@ const FLOATING_BUTTON_STYLES = `
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 12px 12px;
+    padding: 11px 10px;
     border: none;
-    border-left: 1px solid rgba(255,255,255,0.25);
-    background: linear-gradient(135deg, #5558e6 0%, #7c5ce0 100%);
+    border-left: 1px solid rgba(255,255,255,0.15);
+    background: #0d1117;
     color: white;
     cursor: pointer;
     font-size: 12px;
     font-weight: bold;
     letter-spacing: 1px;
     transition: filter 0.2s;
-    border-radius: 0 24px 24px 0;
+    border-radius: 0;
   }
-  
+
   .twenty-menu-btn--exists {
-    background: linear-gradient(135deg, #0d9668 0%, #047857 100%);
+    background: #0d1117;
   }
   
   .twenty-menu-btn:hover {
@@ -124,8 +146,9 @@ const FLOATING_BUTTON_STYLES = `
   
   .twenty-capture-toast {
     position: fixed;
-    bottom: 80px;
-    left: 24px;
+    right: 64px;
+    top: var(--twenty-capture-top, 50%);
+    transform: translateY(-50%);
     background: #1f2937;
     color: white;
     padding: 12px 20px;
@@ -138,20 +161,19 @@ const FLOATING_BUTTON_STYLES = `
   @keyframes twenty-toast-in {
     from {
       opacity: 0;
-      transform: translateY(10px);
+      transform: translate(8px, -50%);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
+      transform: translateY(-50%);
     }
   }
   
   /* Menu Dropdown */
   .twenty-menu-dropdown {
     position: absolute;
-    bottom: 100%;
-    left: 0;
-    margin-bottom: 8px;
+    top: calc(100% + 8px);
+    right: 8px;
     background: white;
     border-radius: 10px;
     box-shadow: 0 4px 20px rgba(0,0,0,0.15);
@@ -187,9 +209,9 @@ const FLOATING_BUTTON_STYLES = `
 
   /* Search Panel */
   .twenty-search-panel {
-    position: fixed;
-    bottom: 80px;
-    left: 24px;
+    position: absolute;
+    top: -120px;
+    right: 56px;
     width: 320px;
     background: white;
     border-radius: 12px;
@@ -202,11 +224,11 @@ const FLOATING_BUTTON_STYLES = `
   @keyframes twenty-panel-in {
     from {
       opacity: 0;
-      transform: translateY(10px) scale(0.95);
+      transform: translateX(10px) scale(0.95);
     }
     to {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: translateX(0) scale(1);
     }
   }
   
@@ -303,6 +325,39 @@ const FLOATING_BUTTON_STYLES = `
     color: #6b7280;
     font-size: 13px;
   }
+
+  .twenty-drag-handle {
+    position: absolute;
+    left: -12px;
+    top: 50%;
+    width: 16px;
+    height: 40px;
+    transform: translateY(-50%);
+    cursor: grab;
+    opacity: 0;
+    touch-action: none;
+  }
+
+  .twenty-capture-container:hover .twenty-drag-handle,
+  .twenty-drag-handle:focus-visible {
+    opacity: 1;
+  }
+
+  .twenty-drag-handle::before {
+    content: '⋮';
+    position: absolute;
+    top: 8px;
+    right: 2px;
+    color: #94a3b8;
+    font-size: 18px;
+    line-height: 20px;
+  }
+
+  .twenty-capture-container.is-dragging,
+  .twenty-capture-container.is-dragging * {
+    cursor: grabbing;
+    user-select: none;
+  }
 `;
 
 // SVG Icons
@@ -346,13 +401,26 @@ export default defineContentScript({
     let searchResults: SearchResult[] = [];
     let isSearching = false;
     let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let floatingTop = 50;
+
+    const FLOATING_BUTTON_POSITION_KEY = 'twentyFloatingButtonTop';
     
     // DOM elements
     let container: HTMLDivElement | null = null;
     let styleEl: HTMLStyleElement | null = null;
     
     // Initialize
-    function init() {
+    async function init() {
+      try {
+        const storedPosition = await browser.storage.local.get(FLOATING_BUTTON_POSITION_KEY);
+        const savedTop = storedPosition[FLOATING_BUTTON_POSITION_KEY];
+        if (typeof savedTop === 'number' && savedTop >= 10 && savedTop <= 90) {
+          floatingTop = savedTop;
+        }
+      } catch (error) {
+        console.warn('Could not restore floating button position:', error);
+      }
+
       // Inject styles
       styleEl = document.createElement('style');
       styleEl.textContent = FLOATING_BUTTON_STYLES;
@@ -369,21 +437,39 @@ export default defineContentScript({
       // Check for existing record after a short delay
       setTimeout(checkExisting, 1500);
     }
+
+    function updateFloatingPosition(clientY: number) {
+      floatingTop = Math.min(90, Math.max(10, (clientY / window.innerHeight) * 100));
+      if (container) {
+        container.style.setProperty('--twenty-capture-top', `${floatingTop}%`);
+      }
+    }
+
+    async function saveFloatingPosition() {
+      await browser.storage.local.set({ [FLOATING_BUTTON_POSITION_KEY]: floatingTop });
+    }
     
     // Check for existing record
     async function checkExisting() {
       const pageType = getLinkedInPageType(window.location.href);
       console.log('Checking page type:', pageType, 'URL:', window.location.href);
-      
+
       if (!pageType) {
         console.log('Not a profile or company page');
         return;
       }
-      
+
       setState({ status: 'loading' });
-      
-      // Scrape page data first for better duplicate matching
-      const scrapedData = scrapeCurrentPage();
+
+      // LinkedIn is a SPA — retry scraping up to 3 times if DOM isn't ready yet
+      let scrapedData = scrapeCurrentPage();
+      if (!scrapedData) {
+        for (const delay of [1000, 2000, 3000]) {
+          await new Promise((r) => setTimeout(r, delay));
+          scrapedData = scrapeCurrentPage();
+          if (scrapedData) break;
+        }
+      }
       console.log('Scraped data for duplicate check:', scrapedData);
       
       try {
@@ -399,8 +485,12 @@ export default defineContentScript({
         console.log('Check duplicate response:', response);
         
         if (!response.success) {
-          if (response.error?.includes('not configured') || response.error?.includes('No authentication')) {
-            setState({ status: 'idle', error: 'Configure Twenty URL in extension popup' });
+          if (
+            response.error?.includes('not configured') ||
+            response.error?.includes('No authentication') ||
+            response.error?.includes('API key')
+          ) {
+            setState({ status: 'idle', error: 'Connect Twenty with an API key in the extension popup' });
           } else {
             setState({ status: 'error', error: response.error });
           }
@@ -433,12 +523,16 @@ export default defineContentScript({
     async function handleCapture() {
       if (state.status !== 'ready') return;
       
-      const data = state.data || scrapeCurrentPage();
+      let data = state.data || scrapeCurrentPage();
       if (!data) {
-        showToast('Could not extract profile data');
+        await new Promise((r) => setTimeout(r, 1500));
+        data = scrapeCurrentPage();
+      }
+      if (!data) {
+        showToast('Could not extract profile data. Try scrolling down to fully load the page, then click again.');
         return;
       }
-      
+
       setState({ status: 'saving', data });
       
       try {
@@ -719,6 +813,35 @@ export default defineContentScript({
       
       const wrapper = document.createElement('div');
       wrapper.className = 'twenty-capture-container';
+      wrapper.style.setProperty('--twenty-capture-top', `${floatingTop}%`);
+
+      const dragHandle = document.createElement('div');
+      dragHandle.className = 'twenty-drag-handle';
+      dragHandle.title = 'Drag to move';
+      dragHandle.setAttribute('aria-label', 'Drag to move');
+      dragHandle.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        let didMove = false;
+        wrapper.classList.add('is-dragging');
+        dragHandle.setPointerCapture(event.pointerId);
+
+        const onPointerMove = (moveEvent: PointerEvent) => {
+          didMove = true;
+          updateFloatingPosition(moveEvent.clientY);
+        };
+
+        const onPointerUp = async () => {
+          wrapper.classList.remove('is-dragging');
+          dragHandle.removeEventListener('pointermove', onPointerMove);
+          dragHandle.removeEventListener('pointerup', onPointerUp);
+          if (didMove) await saveFloatingPosition();
+        };
+
+        dragHandle.addEventListener('pointermove', onPointerMove);
+        dragHandle.addEventListener('pointerup', onPointerUp, { once: true });
+        dragHandle.addEventListener('pointercancel', onPointerUp, { once: true });
+      });
+      wrapper.appendChild(dragHandle);
       
       // Button group - show menu for 'ready' (link to existing) and 'exists' (update from LinkedIn)
       const hasMenu = state.status === 'ready' || state.status === 'exists';
@@ -728,6 +851,7 @@ export default defineContentScript({
       // Main button
       const btn = document.createElement('button');
       btn.className = `twenty-capture-btn twenty-capture-btn--${state.status}`;
+      btn.title = getButtonText();
       btn.innerHTML = `${getButtonIcon()}<span>${getButtonText()}</span>`;
       btn.addEventListener('click', handleClick);
       btnGroup.appendChild(btn);
