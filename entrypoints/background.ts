@@ -1,4 +1,4 @@
-import { TwentyApiClient, extractTokenFromCookie } from '../utils/twenty-api';
+import { TwentyApiClient } from '../utils/twenty-api';
 import { getSettings, saveSettings, addToRecentCaptures, getRecentCaptures } from '../utils/storage';
 import type { ExtensionMessage, ExtensionResponse, LinkedInProfileData, LinkedInCompanyData } from '../types';
 
@@ -20,66 +20,12 @@ async function getApiClient(): Promise<TwentyApiClient> {
     cachedTwentyUrl = settings.twentyUrl;
   }
   
-  // API keys are long-lived integration credentials. Browser-session tokens are
-  // retained only as a backwards-compatible fallback and expire by design.
-  const credential = await getAuthCredential(settings);
-  if (!credential) {
+  if (!settings.twentyApiKey) {
     throw new Error('Connect Twenty with an API key in the extension settings.');
   }
 
-  apiClient.setToken(credential.token);
+  apiClient.setToken(settings.twentyApiKey);
   return apiClient;
-}
-
-// Get auth token from Twenty's cookie
-async function getAuthToken(twentyUrl: string): Promise<string | null> {
-  try {
-    // Try to get the tokenPair cookie from Twenty domain
-    const cookie = await browser.cookies.get({
-      url: twentyUrl,
-      name: 'tokenPair',
-    });
-    
-    console.log('Cookie lookup for', twentyUrl, ':', cookie ? 'found' : 'not found');
-    
-    if (cookie?.value) {
-      return extractTokenFromCookie(cookie.value);
-    }
-
-    // Also try without www
-    const altUrl = twentyUrl.includes('://www.')
-      ? twentyUrl.replace('://www.', '://')
-      : twentyUrl.replace('://', '://www.');
-
-    const altCookie = await browser.cookies.get({
-      url: altUrl,
-      name: 'tokenPair',
-    });
-
-    console.log('Alt cookie lookup for', altUrl, ':', altCookie ? 'found' : 'not found');
-
-    if (altCookie?.value) {
-      return extractTokenFromCookie(altCookie.value);
-    }
-    
-    return null;
-  } catch (error) {
-    console.error('Error getting auth token:', error);
-    return null;
-  }
-}
-
-type AuthCredential = { token: string; source: 'api-key' | 'browser-session' };
-
-async function getAuthCredential(
-  settings: Awaited<ReturnType<typeof getSettings>>
-): Promise<AuthCredential | null> {
-  if (settings.twentyApiKey) {
-    return { token: settings.twentyApiKey, source: 'api-key' };
-  }
-
-  const token = await getAuthToken(settings.twentyUrl);
-  return token ? { token, source: 'browser-session' } : null;
 }
 
 // Check if a person already exists (by LinkedIn URL or name)
@@ -229,14 +175,13 @@ async function testConnection(): Promise<{ connected: boolean; reason?: string }
     return { connected: false, reason: 'url_unreachable' };
   }
 
-  const credential = await getAuthCredential(settings);
-  if (!credential) {
-    return { connected: false, reason: 'no_session' };
+  if (!settings.twentyApiKey) {
+    return { connected: false, reason: 'no_api_key' };
   }
 
   try {
     const client = new TwentyApiClient(settings.twentyUrl);
-    client.setToken(credential.token);
+    client.setToken(settings.twentyApiKey);
     const ok = await client.testConnection();
     return { connected: ok, reason: ok ? undefined : 'auth_failed' };
   } catch (err) {
@@ -251,15 +196,6 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
   
   try {
     switch (message.type) {
-      case 'GET_AUTH_TOKEN': {
-        const settings = await getSettings();
-        if (!settings.twentyUrl) {
-          return { success: false, error: 'Twenty URL not configured' };
-        }
-        const credential = await getAuthCredential(settings);
-        return { success: !!credential, data: { hasToken: !!credential, authMethod: credential?.source } };
-      }
-      
       case 'CHECK_DUPLICATE': {
         const { linkedinUrl, pageType, scrapedData } = message.payload as {
           linkedinUrl: string;
@@ -278,14 +214,11 @@ async function handleMessage(message: ExtensionMessage): Promise<ExtensionRespon
       
       case 'GET_SETTINGS': {
         const settings = await getSettings();
-        const credential = settings.twentyUrl ? await getAuthCredential(settings) : null;
         return { 
           success: true, 
           data: {
             twentyUrl: settings.twentyUrl,
             hasApiKey: !!settings.twentyApiKey,
-            hasToken: !!credential,
-            authMethod: credential?.source,
           },
         };
       }

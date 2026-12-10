@@ -5,7 +5,6 @@ import type { ExtensionResponse } from '../../types';
 // State
 const twentyUrl = ref('');
 const twentyApiKey = ref('');
-const hasToken = ref(false);
 const hasApiKey = ref(false);
 const isConnected = ref(false);
 const isLoading = ref(true);
@@ -25,7 +24,7 @@ const recentCaptures = ref<Array<{
 const isConfigured = computed(() => !!twentyUrl.value);
 const connectionStatus = computed(() => {
   if (!isConfigured.value) return 'not-configured';
-  if (!hasToken.value) return 'no-session';
+  if (!hasApiKey.value) return 'no-api-key';
   if (isConnected.value) return 'connected';
   return 'disconnected';
 });
@@ -33,7 +32,7 @@ const connectionStatus = computed(() => {
 const statusText = computed(() => {
   switch (connectionStatus.value) {
     case 'not-configured': return 'Not configured';
-    case 'no-session': return 'Not logged in';
+    case 'no-api-key': return 'API key required';
     case 'connected': return 'Connected';
     case 'disconnected': return 'Connection failed';
     default: return 'Unknown';
@@ -43,7 +42,7 @@ const statusText = computed(() => {
 const statusClass = computed(() => {
   switch (connectionStatus.value) {
     case 'connected': return 'status--connected';
-    case 'no-session': return 'status--warning';
+    case 'no-api-key': return 'status--warning';
     default: return 'status--error';
   }
 });
@@ -59,14 +58,13 @@ async function loadSettings() {
   try {
     const response = await browser.runtime.sendMessage({
       type: 'GET_SETTINGS',
-    }) as ExtensionResponse<{ twentyUrl: string; hasToken: boolean; hasApiKey: boolean }>;
+    }) as ExtensionResponse<{ twentyUrl: string; hasApiKey: boolean }>;
     
     if (response.success && response.data) {
       twentyUrl.value = response.data.twentyUrl || '';
-      hasToken.value = response.data.hasToken || false;
       hasApiKey.value = response.data.hasApiKey || false;
       
-      if (hasToken.value) {
+      if (hasApiKey.value) {
         await testConnection();
       }
     }
@@ -146,6 +144,7 @@ async function removeApiKey() {
     }) as ExtensionResponse;
     if (!response.success) throw new Error(response.error || 'Failed to remove API key');
     hasApiKey.value = false;
+    isConnected.value = false;
     success.value = 'API key removed.';
     await loadSettings();
   } catch (err) {
@@ -170,16 +169,14 @@ async function testConnection() {
       const reason = response.data?.reason;
       if (reason === 'url_unreachable') {
         error.value = 'Cannot reach this URL. Check that the address is correct and the server is running.';
-      } else if (reason === 'no_session') {
-        error.value = 'Not logged in. Open Twenty in Chrome and log in first, then test again.';
+      } else if (reason === 'no_api_key') {
+        error.value = 'Add and save a Twenty API key before testing the connection.';
       } else if (reason === 'auth_failed') {
-        error.value = hasApiKey.value
-          ? 'Authentication failed. Check or replace the saved API key.'
-          : 'Browser session expired. Add an API key for a permanent connection.';
+        error.value = 'Authentication failed. Check or replace the saved API key.';
       } else if (reason === 'not_configured') {
         error.value = 'Please enter and save your Twenty URL first.';
       } else {
-        error.value = 'Connection test failed. Check your URL and login.';
+        error.value = 'Connection test failed. Check your URL and API key.';
       }
     } else {
       success.value = 'Connected successfully!';
@@ -331,7 +328,7 @@ function formatDate(timestamp: number): string {
       <!-- Login Prompt -->
       <section v-if="isConfigured && !hasApiKey" class="section section--warning">
         <p class="warning-text">
-          {{ hasToken ? 'Using a temporary browser session. Add an API key above so the connection never expires.' : 'Add an API key above to connect the extension permanently.' }}
+          Add an API key above to connect the extension permanently.
         </p>
         <button class="btn btn--primary" @click="openTwenty">
           Open Twenty →

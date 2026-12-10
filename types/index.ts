@@ -58,17 +58,6 @@ export type TwentyCompany = {
   idealCustomerProfile?: boolean;
 };
 
-export type TwentyTokenPair = {
-  accessOrWorkspaceAgnosticToken: {
-    token: string;
-    expiresAt: string;
-  };
-  refreshToken: {
-    token: string;
-    expiresAt: string;
-  };
-};
-
 // Extension State Types
 export type CaptureStatus = 
   | 'idle'
@@ -91,7 +80,6 @@ export type CaptureState = {
 
 // Message Types for Extension Communication
 export type MessageType =
-  | 'GET_AUTH_TOKEN'
   | 'CHECK_DUPLICATE'
   | 'CREATE_RECORD'
   | 'UPDATE_RECORD'

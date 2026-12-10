@@ -15,7 +15,7 @@ export default defineConfig({
     name: 'GxG CRM - LinkedIn Capture',
     description: 'Capture LinkedIn profiles and companies to your GxG CRM',
     version: '1.0.0',
-    permissions: ['storage', 'cookies', 'activeTab'],
+    permissions: ['storage', 'activeTab'],
     host_permissions: ['*://*.linkedin.com/*', '*://*/*'],
     icons: {
       16: '/icon/16.png',

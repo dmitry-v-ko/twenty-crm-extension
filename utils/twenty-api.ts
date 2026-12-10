@@ -1,5 +1,4 @@
 import type {
-  TwentyTokenPair,
   GraphQLResponse,
   PeopleQueryResult,
   CompaniesQueryResult,
@@ -879,22 +878,5 @@ export class TwentyApiClient {
       return parseInt(match[1].replace(/,/g, ''), 10);
     }
     return undefined;
-  }
-}
-
-// Helper to extract token from Twenty's tokenPair cookie
-export function extractTokenFromCookie(
-  cookieValue: string
-): string | null {
-  try {
-    const decoded = cookieValue.includes('%') ? decodeURIComponent(cookieValue) : cookieValue;
-    const tokenPair = JSON.parse(decoded) as Record<string, { token?: string } | undefined>;
-    return (
-      tokenPair['accessOrWorkspaceAgnosticToken']?.token ||
-      tokenPair['accessToken']?.token ||
-      null
-    );
-  } catch {
-    return null;
   }
 }
